@@ -1,0 +1,24 @@
+{
+  "name": "oh-my-rex-council",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "bun build src/cli.ts --target=bun --outdir=dist --packages=external",
+    "compile": "bun build src/cli.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/council-next",
+    "check": "bun run typecheck && bun test"
+  },
+  "dependencies": {
+    "@earendil-works/pi-tui": "1.9.1",
+    "saxes": "6.0.0",
+    "yauzl": "3.4.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "@types/yauzl": "3.4.0",
+    "prettier": "3.10.3",
+    "typescript": "7.0.2"
+  }
+}
