@@ -1,0 +1,6 @@
+.DS_Store
+.env
+.env.*
+targets.json
+review.json
+*.local.json

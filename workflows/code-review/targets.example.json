@@ -1,0 +1,17 @@
+{
+  "concurrency": 5,
+  "roles": {
+    "correctness": { "provider": "claude" },
+    "standards": { "provider": "omp" },
+    "spec": { "provider": "codex" },
+    "verification": { "provider": "codex" }
+  },
+  "targets": [
+    {
+      "repo": "/absolute/path/to/repo",
+      "base": "origin/main",
+      "head": "refs/remotes/origin/pr/101",
+      "spec": "重复提交同一个订单时只能扣款一次"
+    }
+  ]
+}
