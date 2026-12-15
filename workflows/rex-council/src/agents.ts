@@ -8,7 +8,7 @@ import {
   readSync,
   closeSync,
 } from 'node:fs'
-import { join, isAbsolute, dirname } from 'node:path'
+import { join, isAbsolute } from 'node:path'
 import { execFile } from 'node:child_process'
 import { home, configPath, read, clean, type Config } from './storage'
 type Agent = { title: string; flags: string[]; batch: (out: string) => string[]; sub?: string }
@@ -118,7 +118,8 @@ export function directories(cwd = process.cwd(), path = process.env.PATH || '') 
       if (
         dir !== cwd &&
         dir !== process.cwd() &&
-        (!dir.startsWith(cwd + '/') ||
+        (cwd === home ||
+          !dir.startsWith(cwd + '/') ||
           extra.includes(d) ||
           d.startsWith('/usr/') ||
           d.startsWith('/opt/'))
@@ -176,11 +177,6 @@ export function resolveApps(c: Config, cwd: string) {
   }
   return apps
 }
-export function envFor(path: string, cwd: string) {
-  const dirs = directories(cwd),
-    runtime = interpreter(path, dirs)
-  return [...new Set([...(runtime ? [dirname(runtime)] : []), ...dirs])].join(':')
-}
 export function version(path: string, timeout = 4000, flag = '--version') {
   return new Promise<string>((done) =>
     execFile(
@@ -191,7 +187,6 @@ export function version(path: string, timeout = 4000, flag = '--version') {
         killSignal: 'SIGKILL',
         maxBuffer: 16384,
         cwd: home,
-        env: { ...process.env, PATH: envFor(path, process.cwd()) },
       },
       (e, out, err) =>
         done(

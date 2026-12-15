@@ -1,8 +1,9 @@
 import { basename, join } from 'node:path'
 import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { current, root, read, save, message, type Layout, type Config } from './storage'
-import { agents, command, find, envFor, resolveApps } from './agents'
+import { agents, command, find, resolveApps } from './agents'
 
+export const nativeExec = 'pid=$$; (umask 077; echo "$pid" > "$1") || exit 1; shift; exec "$@"'
 export const self = import.meta.path.startsWith('/$bunfs/')
   ? [realpathSync(process.execPath)]
   : [process.execPath, Bun.main]
@@ -33,13 +34,11 @@ export async function prepare(folder: string) {
   const plan = read<Layout>(join(folder, 'plan.json'))
   if (realpathSync('.') !== plan.cwd) throw Error('Rex 当前目录不符 · ' + process.cwd())
   const apps = resolveApps(plan.config, plan.cwd)
-  const paths: Record<string, string> = {}
   for (const [n, exe] of Object.entries(apps)) {
     if (realpathSync(exe) !== realpathSync(plan.apps[n]))
       throw Error(n + ' Rex 入口不符 · ' + exe + ' / ' + plan.apps[n] + ' 请用 --path 指定')
-    paths[n] = envFor(exe, plan.cwd)
   }
-  save(join(folder, 'verified.json'), paths)
+  save(join(folder, 'verified.json'), true)
   return wait<Layout>(folder, 'layout.json')
 }
 export async function launch(config: Config, cwd: string, fresh = false, separate = false) {
@@ -107,7 +106,7 @@ export async function launch(config: Config, cwd: string, fresh = false, separat
   l.bar = win.block_ids[0]
   const scope = ['-s', l.session]
   try {
-    const paths = await wait<Record<string, string>>(folder, 'verified.json')
+    await wait(folder, 'verified.json')
     rmSync(join(folder, 'verified.json'))
     run('block', 'rename', ...scope, l.bar, '提问')
     const names = config.agents,
@@ -128,9 +127,8 @@ export async function launch(config: Config, cwd: string, fresh = false, separat
               '--',
               '/bin/sh',
               '-c',
-              'umask 077; export PATH="$1"; echo $$ > "$2"; shift 2; exec "$@"',
+              nativeExec,
               '_',
-              paths[n],
               join(folder, n + '.pid'),
               ...command(n, apps[n], config.models[n]),
             ]

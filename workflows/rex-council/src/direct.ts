@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync, statSync } from 'node:fs'
-import { agents, command, envFor } from './agents'
+import { agents, command } from './agents'
 import { clean, read, save, message, type Layout } from './storage'
 import { Controls, onExit } from './controls'
 import { ConsoleUI, markdown } from './console'
@@ -105,7 +105,6 @@ export async function run(
   }
   const p = Bun.spawn(cmd, {
     cwd: l.cwd,
-    env: { ...process.env, PATH: envFor(exe, l.cwd) },
     detached: true,
     stdin: Buffer.from(payload),
     stdout: 'pipe',
@@ -159,6 +158,7 @@ export class Direct {
     this.temp = undefined
   }
   async ask(text: string, note: (s: string) => void) {
+    const c = (this.controls = new Controls())
     const { l } = this,
       names = l.config.agents
     let targets = names,
@@ -195,9 +195,11 @@ export class Direct {
         if (round.bundle.count) round.q = text + '\n' + round.q
       }
     }
+    // Let pending keyboard events run after synchronous attachment work.
+    await Bun.sleep(0)
+    while (c.paused && !this.cancelled) await c.untilResumed()
     if (this.cancelled) return
     this.last = round
-    const c = (this.controls = new Controls())
     const id = ++this.id,
       bundle = round.bundle
     const dir = (this.temp = mkdtempSync(join(l.folder, '.tmp-')))

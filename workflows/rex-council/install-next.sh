@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 umask 077
+caller=$PWD
 cd "$(dirname "$0")"
 root="$HOME/.local/share/rex-council-next"
 bin="$HOME/.local/bin"
@@ -21,7 +22,10 @@ case "${1:-}" in
     bun run compile
     artifact=dist/council-next
   else
-    artifact=$2
+    case "$2" in
+      /*) artifact=$2 ;;
+      *) artifact="$caller/$2" ;;
+    esac
   fi
   "$artifact" --help >/dev/null
   hash=$(shasum -a 256 "$artifact" | cut -d' ' -f1)

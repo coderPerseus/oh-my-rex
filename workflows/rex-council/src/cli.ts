@@ -7,7 +7,6 @@ import { prepare, launch } from './rex'
 import { native } from './native'
 import { ConsoleUI } from './console'
 import { direct, view } from './direct'
-process.umask(0o077)
 async function choose(c: Config) {
   if (!process.stdin.isTTY) throw Error('请选择交互终端')
   const ui = new ConsoleUI({
@@ -170,7 +169,7 @@ async function main(args: string[]) {
   }
   if ((v.config || v.pick) && !(await choose(c))) return
   const workspace = join(root, 'workspace')
-  if (!p.length) mkdirSync(workspace, { recursive: true })
+  if (!p.length) mkdirSync(workspace, { recursive: true, mode: 0o700 })
   const cwd = realpathSync(p[0] || (c.mode !== 'direct' && fresh ? '.' : workspace))
   if (!statSync(cwd).isDirectory()) throw Error('目录不存在')
   resolveApps(validate(c), cwd)

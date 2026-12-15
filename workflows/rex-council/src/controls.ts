@@ -67,7 +67,26 @@ export class Controls {
       }
     }
     this.paused = this.held.size > 0 || (!this.layout && !names.length)
+    if (!this.layout && !names.length) return '已暂停 · 等待继续后启动'
     return '已暂停 ' + this.held.size + (failed.length ? ' · 未暂停 ' + failed : '')
+  }
+  private wake?: () => void
+  untilResumed() {
+    return new Promise<void>((resolve) => {
+      this.wake = resolve
+    })
+  }
+  // Rex may have already removed the window during HUP. Only release groups
+  // we stopped, after checking owner, group leader, start time and executable.
+  releaseOnExit() {
+    for (const g of this.held.values()) {
+      try {
+        if (identity(g.pid) === g.id) process.kill(-g.pid, 'SIGCONT')
+      } catch {
+        /* already exited */
+      }
+    }
+    this.held.clear()
   }
   resume() {
     for (const [n, g] of this.held) {
@@ -84,6 +103,10 @@ export class Controls {
       }
     }
     this.paused = this.held.size > 0
+    if (!this.paused) {
+      this.wake?.()
+      this.wake = undefined
+    }
     return this.paused ? '无法恢复 ' + [...this.held.keys()] : '已继续'
   }
   cancel() {

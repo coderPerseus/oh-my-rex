@@ -205,7 +205,7 @@ export function native(l: Layout) {
     },
   })
   onExit(() => {
-    c.resume()
+    c.releaseOnExit()
     ui.stop()
   })
   ui.start()

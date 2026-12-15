@@ -1,5 +1,7 @@
-import { test, expect, beforeEach, afterEach } from 'bun:test'
+import { test, expect, beforeEach, afterEach, spyOn } from 'bun:test'
 import {
+  mkdirSync,
+  realpathSync,
   writeFileSync,
   readFileSync,
   mkdtempSync,
@@ -18,6 +20,8 @@ import { Controls, identity } from '../src/controls'
 import { Direct, history } from '../src/direct'
 import { save, read, type Layout } from '../src/storage'
 import { digit } from './digits'
+import { nativeExec } from '../src/rex'
+import { Bundle } from '../src/files'
 let dir: string, l: Layout
 function script(name: string, body: string) {
   const path = join(dir, name)
@@ -295,3 +299,119 @@ test('Kimi prompt and image copies removed on failure', async () => {
   expect(readFileSync(dir + '/argv', 'utf8')).not.toContain('TEST_TEXT')
   expect(readdirSync(dir).filter((x) => x.startsWith('.tmp'))).toHaveLength(0)
 })
+
+test('home discovery permits user toolchains, project discovery excludes local binaries', () => {
+  const child = join(dir, 'toolchain')
+  mkdirSync(child)
+  const probe = Bun.spawnSync(
+    [
+      process.execPath,
+      '-e',
+      "import {directories} from './src/agents'; console.log(JSON.stringify(directories(process.env.HOME, process.env.TEST_BIN)))",
+    ],
+    { env: { ...process.env, HOME: realpathSync(dir), TEST_BIN: child } },
+  )
+  expect(JSON.parse(probe.stdout.toString())).toContain(realpathSync(child))
+  expect(directories(realpathSync(dir), child)).not.toContain(realpathSync(child))
+})
+test('native exec inherits PATH and umask, only pid record is private', () => {
+  const path = dir + '/custom:/usr/bin:/bin'
+  const pid = dir + '/pid'
+  const result = Bun.spawnSync(
+    [
+      '/bin/sh',
+      '-c',
+      'umask 027; exec /bin/sh -c "$@"',
+      '_',
+      nativeExec,
+      '_',
+      pid,
+      '/bin/sh',
+      '-c',
+      'echo "$PATH";echo $$;touch example; mkdir folder',
+    ],
+    { cwd: dir, env: { ...process.env, PATH: path } },
+  )
+  expect(result.success).toBeTrue()
+  expect(result.stdout.toString().trim()).toBe(path + '\n' + readFileSync(pid, 'utf8').trim())
+  expect(statSync(pid).mode & 0o777).toBe(0o600)
+  expect(statSync(dir + '/example').mode & 0o777).toBe(0o640)
+  expect(statSync(dir + '/folder').mode & 0o777).toBe(0o750)
+})
+test('direct subprocess inherits PATH and caller mask, records stay private', async () => {
+  l.apps.pi = script('pi', 'cat >/dev/null; touch project; echo "$PATH"')
+  const a = new Direct(l)
+  await a.handle('hello', quiet)
+  expect(a.last?.answers.pi.body).toBe(process.env.PATH!)
+  expect(statSync(dir + '/project').mode & 0o777).toBe(0o666 & ~process.umask())
+  expect(statSync(dir + '/0001.md').mode & 0o777).toBe(0o600)
+})
+test('exit releases owned native group after Rex disappears, never a stale identity', async () => {
+  const p = sleeper(),
+    other = sleeper(),
+    c = new Controls(l)
+  try {
+    save(dir + '/pi.pid', String(p.pid))
+    const json = JSON.stringify({
+      child: { pid: p.pid, user_id: process.getuid!(), name: 'pi' },
+      foreground: { pid: p.pid },
+    })
+    l.rex = script('rex', "echo '" + json + "'")
+    c.pause()
+    process.kill(other.pid, 'SIGSTOP')
+    c.held.set('invalid', { pid: other.pid, id: 'stale' })
+    await Bun.sleep(40)
+    expect(stopped(p.pid)).toBeTrue()
+    l.rex = dir + '/removed'
+    c.releaseOnExit()
+    await Bun.sleep(40)
+    expect(stopped(p.pid)).toBeFalse()
+    expect(stopped(other.pid)).toBeTrue()
+  } finally {
+    p.kill('SIGKILL')
+    other.kill('SIGKILL')
+    await Promise.all([p.exited, other.exited])
+  }
+})
+test('installer checks the supplied bare filename even if an older PATH copy exists', () => {
+  const bin = dir + '/bin'
+  mkdirSync(bin)
+  writeFileSync(bin + '/council-next', '#!/bin/sh\nexit 17\n', { mode: 0o700 })
+  const candidate = script('council-next', 'touch checked')
+  const p = Bun.spawnSync([join(process.cwd(), 'install-next.sh'), '--binary', 'council-next'], {
+    cwd: dir,
+    env: { ...process.env, HOME: dir, PATH: bin + ':/usr/bin:/bin' },
+  })
+  expect(p.success).toBeTrue()
+  expect(existsSync(dir + '/checked')).toBeTrue()
+  expect(readFileSync(dir + '/.local/bin/council-next')).toEqual(readFileSync(candidate))
+})
+for (const action of ['resume', 'cancel']) {
+  test('pause during attachment parsing gates launch until ' + action, async () => {
+    let finish!: (q: string) => void
+    const parsing = new Promise<string>((resolve) => {
+      finish = resolve
+    })
+    const mock = spyOn(Bundle.prototype, 'parse').mockImplementation(() => parsing)
+    l.apps.pi = script('pi', 'cat >/dev/null;echo started >> starts;echo OK')
+    const a = new Direct(l)
+    try {
+      const job = a.handle('hello', quiet)
+      await a.handle('/pause', quiet)
+      finish('parsed')
+      await Bun.sleep(80)
+      expect(a.controls?.paused).toBeTrue()
+      expect(a.id).toBe(0)
+      expect(existsSync(dir + '/starts')).toBeFalse()
+      await a.handle('/' + action, quiet)
+      await job
+      if (action === 'resume') expect(readFileSync(dir + '/starts', 'utf8')).toBe('started\n')
+      else expect(existsSync(dir + '/starts')).toBeFalse()
+      expect(a.busy).toBeFalse()
+    } finally {
+      finish('parsed')
+      a.cancel()
+      mock.mockRestore()
+    }
+  })
+}
