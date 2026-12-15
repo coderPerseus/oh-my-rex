@@ -5,7 +5,11 @@
 > [!WARNING]
 > 只在可信项目中运行。所有模式都启用各 CLI 提供的自动批准和完整工具权限。多个 Agent 共享同一个工作目录，可能并发写入同一文件。修改代码建议只发给一个 Agent，其他 Agent 用来审查。
 
-## 安装与首次使用
+## Bun 版验收
+
+[MultiAG 使用与安装](NEXT.md) 使用 TypeScript、Bun 和 pi-tui。运行同目录的 `install-next.sh`，在可信项目中执行 `multiag draft .`。独立安装，不覆盖原 `council`。
+
+## 安装与首次使用（Python 版）
 
 需要 macOS、安装在 `/Applications/Rex.app` 的 Rex、Python 3.11+ 和至少一个已登录的 Agent CLI。安装脚本会创建独立虚拟环境并更新本机的 `council` 命令。Magpie 可选。
 

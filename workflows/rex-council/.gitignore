@@ -4,3 +4,5 @@ __pycache__/
 runs/
 current.json
 config.json
+node_modules/
+dist/

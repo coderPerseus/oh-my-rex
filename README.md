@@ -9,7 +9,11 @@
 | [Rex Council](workflows/rex-council/) | 在 Rex 分屏中同时询问多个本机 Agent，支持原生 TUI、草稿广播、汇总、暂停与继续。 |
 | [Code Review](workflows/code-review/) | 多仓库批量审查 PR，Claude Code、OMP、Codex 并行初审，Codex 独立复核。默认并发 5 个 PR。 |
 
-## Rex Council 快速开始
+## Bun 版验收
+
+[MultiAG 使用与安装](workflows/rex-council/NEXT.md) 使用 TypeScript、Bun 和 pi-tui。运行同目录的 `install-next.sh`，在可信项目中执行 `multiag draft .`。独立安装，不覆盖原 `council`。
+
+## Rex Council 快速开始（Python 版）
 
 适用于 macOS。安装 Rex、Python 3.11+ 和需要使用的 Agent CLI 后，在可信目录中运行以下命令。Council 默认启用各 CLI 提供的自动批准权限，多个 Agent 可能同时修改文件。
 
