@@ -521,15 +521,16 @@ test('exit releases owned native group after Rex disappears, never a stale ident
 test('installer checks the supplied bare filename even if an older PATH copy exists', () => {
   const bin = dir + '/bin'
   mkdirSync(bin)
-  writeFileSync(bin + '/council-next', '#!/bin/sh\nexit 17\n', { mode: 0o700 })
-  const candidate = script('council-next', 'touch checked')
-  const p = Bun.spawnSync([join(process.cwd(), 'install-next.sh'), '--binary', 'council-next'], {
+  writeFileSync(bin + '/multiag', '#!/bin/sh\nexit 17\n', { mode: 0o700 })
+  const candidate = script('multiag', 'touch checked')
+  const p = Bun.spawnSync([join(process.cwd(), 'install-next.sh'), '--binary', 'multiag'], {
     cwd: dir,
     env: { ...process.env, HOME: dir, PATH: bin + ':/usr/bin:/bin' },
   })
   expect(p.success).toBeTrue()
   expect(existsSync(dir + '/checked')).toBeTrue()
-  expect(readFileSync(dir + '/.local/bin/council-next')).toEqual(readFileSync(candidate))
+  for (const name of ['multiag', 'council-next'])
+    expect(readFileSync(dir + '/.local/bin/' + name)).toEqual(readFileSync(candidate))
 })
 for (const action of ['resume', 'cancel']) {
   test('pause during attachment parsing gates launch until ' + action, async () => {
@@ -560,3 +561,28 @@ for (const action of ['resume', 'cancel']) {
     }
   })
 }
+
+test('upgrade and rollback switch both command names without changing Python council', () => {
+  const bin = join(dir, '.local/bin')
+  const release = join(dir, '.local/share/rex-council-next/releases/old')
+  mkdirSync(bin, { recursive: true })
+  mkdirSync(release, { recursive: true })
+  const old = join(release, 'council-next')
+  const alias = join(bin, 'council-next')
+  const entry = join(bin, 'multiag')
+  writeFileSync(old, '#!/bin/sh\necho old\n', { mode: 0o700 })
+  writeFileSync(join(bin, 'council'), 'python')
+  symlinkSync(old, alias)
+  const candidate = script('new-cli', 'echo new')
+  const install = (...args: string[]) =>
+    Bun.spawnSync([join(process.cwd(), 'install-next.sh'), ...args], {
+      env: { ...process.env, HOME: dir },
+    }).exitCode
+  expect(install('--binary', candidate)).toBe(0)
+  for (const name of [entry, alias]) expect(readFileSync(name)).toEqual(readFileSync(candidate))
+  expect(install('--rollback')).toBe(0)
+  for (const name of [entry, alias]) expect(realpathSync(name)).toBe(realpathSync(old))
+  expect(install('--rollback')).toBe(0)
+  expect(readFileSync(alias)).toEqual(readFileSync(candidate))
+  expect(readFileSync(join(bin, 'council'), 'utf8')).toBe('python')
+})

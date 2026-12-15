@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "oh-my-rex-council",
+      "name": "multiag",
       "dependencies": {
         "@earendil-works/pi-tui": "1.9.1",
         "saxes": "6.0.0",

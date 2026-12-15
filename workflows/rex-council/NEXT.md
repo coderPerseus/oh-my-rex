@@ -1,34 +1,34 @@
-# Rex Council Next
+# MultiAG
 
-在可信项目中运行 `council-next draft .`，先核对上方各 Agent 的输入框，再在底栏用 `/go` 提交。项目路径的点代表执行命令时所在的文件夹。所有 Agent 共用目录，启用各 CLI 支持的最高自动批准权限，可能同时修改文件。账号、组织策略和系统权限仍然有效。
+在可信项目中运行 `multiag draft .`，先核对上方各 Agent 的输入框，再在底栏用 `/go` 提交。项目路径的点代表执行命令时所在的文件夹。所有 Agent 共用目录，启用各 CLI 支持的最高自动批准权限，可能同时修改文件。账号、组织策略和系统权限仍然有效。
 
 ## 安装或换电脑
 
-适用于 macOS。先安装 Rex 和要用的 Agent CLI，分别完成登录。自带的 pi-tui 是底栏组件，使用其他 Agent 时无需安装 Pi CLI。Council 本身无需 Python、Node、Magpie 或后台服务。各 CLI 自己需要的解释器、路由、登录和额度仍由各工具管理，Council 不会自动打开网关。
+适用于 macOS。先安装 Rex 和要用的 Agent CLI，分别完成登录。自带的 pi-tui 是底栏组件，使用其他 Agent 时无需安装 Pi CLI。MultiAG 本身无需 Python、Node、Magpie 或后台服务。各 CLI 自己需要的解释器、路由、登录和额度仍由各工具管理，MultiAG 不会自动打开网关。
 
-- Apple 芯片的预编译包解压后，进入包含安装脚本的目录，执行 `./install-next.sh --binary ./council-next`。这是本机构建的验收包，没有 Apple 公证。其他设备遇到系统限制时可选择源码构建。
+- Apple 芯片的预编译包解压后，进入包含安装脚本的目录，执行 `./install-next.sh --binary ./multiag`。这是本机构建的验收包，没有 Apple 公证。其他设备遇到系统限制时可选择源码构建。
 - 源码包解压后进入 rex-council 目录，使用 Bun 1.4.4 执行 `./install-next.sh`。脚本按 bun.lock 安装依赖并编译单个可执行文件。
-- 确保 `~/.local/bin` 在 PATH 里。可在 zsh 中执行 `export PATH="$HOME/.local/bin:$PATH"`。执行 `council-next doctor` 检查工具，再用 `council-next config` 选择默认组合。方向键移动，空格多选，回车进入模式选择，Esc 取消。
+- 确保 `~/.local/bin` 在 PATH 里。可在 zsh 中执行 `export PATH="$HOME/.local/bin:$PATH"`。执行 `multiag doctor` 检查工具，再用 `multiag config` 选择默认组合。方向键移动，空格多选，回车进入模式选择，Esc 取消。
 
-换电脑只需迁移需要的配置项。若设置过绝对路径，请在新机重选。首次启动未找到新版配置时只读旧版配置。保存写入 `~/.config/rex-council-next/config.json`。模型覆盖和 CLI 路径属于个人设置，不要把密钥写入配置。旧命令、旧标签和记录不变。
+换电脑只需迁移需要的配置项。若设置过绝对路径，请在新机重选。命令 `council-next` 仍可作为 `multiag` 的别名。新版配置不存在时，先读取 `~/.config/rex-council-next/config.json`，再尝试 Python 版配置。保存写入 `~/.config/multiag/config.json`。模型覆盖和 CLI 路径属于个人设置，不要把密钥写入配置。旧标签继续运行，原工作区和历史记录保留在 `~/.local/share/rex-council-next/`。
 
 ## 启动
 
 | 命令 | 作用 |
 | --- | --- |
-| `council-next` | 在独立 workspace 使用保存的组合，复用匹配且存活的最近会话 |
-| `council-next .` | 在当前目录打开保存的组合 |
-| `council-next pick .` | 临时选 Agent 和模式 |
-| `council-next draft .` | 填入原生输入框，不回车 |
-| `council-next tui .` | 填入并提交，别名 tun、send |
-| `council-next direct .` | 并行问答、收集回答和记录 Markdown |
-| `council-next list` | 只定位本机程序，列出默认选择和同名入口 |
-| `council-next doctor` | 并行探测版本，登录状态需在原 CLI 确认 |
-| `council-next draft . --agents codex,pi --new` | 只启用指定 Agent 并开独立会话 |
-| `council-next --agents codex,pi --draft --save` | 只保存组合，不启动 |
-| `council-next --path codex=/opt/homebrew/bin/codex --model pi=模型ID --save` | 指定可执行入口和模型，等号后留空可移除覆盖 |
+| `multiag` | 在独立 workspace 使用保存的组合，复用匹配且存活的最近会话 |
+| `multiag .` | 在当前目录打开保存的组合 |
+| `multiag pick .` | 临时选 Agent 和模式 |
+| `multiag draft .` | 填入原生输入框，不回车 |
+| `multiag tui .` | 填入并提交，别名 tun、send |
+| `multiag direct .` | 并行问答、收集回答和记录 Markdown |
+| `multiag list` | 只定位本机程序，列出默认选择和同名入口 |
+| `multiag doctor` | 并行探测版本，登录状态需在原 CLI 确认 |
+| `multiag draft . --agents codex,pi --new` | 只启用指定 Agent 并开独立会话 |
+| `multiag --agents codex,pi --draft --save` | 只保存组合，不启动 |
+| `multiag --path codex=/opt/homebrew/bin/codex --model pi=模型ID --save` | 指定可执行入口和模型，等号后留空可移除覆盖 |
 
-Rex 内启动原生模式会在当前会话新建标签。外部启动后在 Rex 用 ⌘K 搜索返回的会话名。路径可以用绝对目录替换点。显式指定原生模式且不带路径时使用当前目录。默认独立目录是 `~/.local/share/rex-council-next/workspace`。
+Rex 内启动原生模式会在当前会话新建标签。外部启动后在 Rex 用 ⌘K 搜索返回的会话名。路径可以用绝对目录替换点。显式指定原生模式且不带路径时使用当前目录。默认独立目录是 `~/.local/share/multiag/workspace`。
 
 ## 底栏
 
@@ -43,10 +43,10 @@ Rex 内启动原生模式会在当前会话新建标签。外部启动后在 Rex
 
 ## 常见问题与回滚
 
-- 同名程序按 PATH 顺序选择，终端与 Rex 实际入口不同会中止启动。用 `list` 查看候选，用 `--path` 指定绝对路径。缺失的已选工具请用 `config` 调整。Agent 继承 Rex 启动环境的 PATH 和 umask。Council 单独保护本地记录和临时文件。登录或路由失败请先单独运行相应 CLI。
+- 同名程序按 PATH 顺序选择，终端与 Rex 实际入口不同会中止启动。用 `list` 查看候选，用 `--path` 指定绝对路径。缺失的已选工具请用 `config` 调整。Agent 继承 Rex 启动环境的 PATH 和 umask。MultiAG 单独保护本地记录和临时文件。登录或路由失败请先单独运行相应 CLI。
 - 面板未就绪时先完成原生登录或首次信任选择。前台进程、面板或粘贴回显无法确认时不会自动回车。先检查上方内容，避免重发。
-- `/open` 打开本地明文记录，位于 `~/.local/share/rex-council-next/runs/`。清空上下文不会删除历史。运行目录包含项目路径和提问内容，请勿公开。
-- 验收期间随时可用原 `council`。升级新版后可执行 `./install-next.sh --rollback` 切回上一个已安装的候选版本。版本存于 `~/.local/share/rex-council-next/releases/`。旧标签继续使用启动时的程序。验收通过后再决定是否替换默认命令。
+- `/open` 打开本地明文记录，位于 `~/.local/share/multiag/runs/`。清空上下文不会删除历史。运行目录包含项目路径和提问内容，请勿公开。
+- 验收期间随时可用原 `council`。升级新版后可执行 `./install-next.sh --rollback` 切回上一个已安装的候选版本。版本存于 `~/.local/share/multiag/releases/`。旧标签继续使用启动时的程序。验收通过后再决定是否替换默认命令。
 
 ## 源码与自测
 

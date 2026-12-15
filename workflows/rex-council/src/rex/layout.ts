@@ -82,7 +82,7 @@ export async function launch(config: Config, cwd: string, fresh = false, separat
   const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + crypto.randomUUID().slice(0, 5)
   const folder = join(root, 'runs', stamp)
   mkdirSync(folder, { recursive: true, mode: 0o700 })
-  const title = 'Council Next · ' + basename(cwd) + ' ' + stamp.slice(-5)
+  const title = 'MultiAG · ' + basename(cwd) + ' ' + stamp.slice(-5)
   const layout: Layout = {
     session: sessionId,
     bar: '',
@@ -102,7 +102,7 @@ export async function launch(config: Config, cwd: string, fresh = false, separat
     await run(
       ...(sessionId
         ? ['window', 'new', '-s', sessionId, title]
-        : ['new', title, '--window', config.mode === 'direct' ? 'Council' : 'TUI · 广播']),
+        : ['new', title, '--window', config.mode === 'direct' ? 'MultiAG' : 'TUI · 广播']),
       '--interactive',
       ...opts,
       '--',

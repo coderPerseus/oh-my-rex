@@ -195,7 +195,7 @@ async function main(args: string[]) {
   const options = parseCli(args)
   if (options.command === 'help') {
     console.log(
-      'council-next [direct|tui|draft|config|pick|list|doctor] [目录] [--agents claude,codex,pi] [--model pi=ID] [--path pi=/绝对路径] [--new] [--save]\n完整权限 · 多个 Agent 可同时写入目录。底栏 / 查看命令。',
+      'multiag [direct|tui|draft|config|pick|list|doctor] [目录] [--agents claude,codex,pi] [--model pi=ID] [--path pi=/绝对路径] [--new] [--save]\n完整权限 · 多个 Agent 可同时写入目录。底栏 / 查看命令。',
     )
     return
   }
@@ -218,6 +218,6 @@ async function main(args: string[]) {
 }
 if (import.meta.main)
   main(process.argv.slice(2)).catch((e) => {
-    console.error('Council · ' + message(e))
+    console.error('MultiAG · ' + message(e))
     process.exitCode = 1
   })

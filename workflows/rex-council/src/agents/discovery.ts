@@ -86,7 +86,7 @@ export function resolveApps(config: Config, cwd: string) {
     const paths = findExecutables(name, config.paths[name], dirs)
     if (!paths.length)
       throw Error(
-        '未找到可执行入口 ' + name + ' ' + (config.paths[name] || '') + ' · council-next config 调整',
+        '未找到可执行入口 ' + name + ' ' + (config.paths[name] || '') + ' · multiag config 调整',
       )
     resolveInterpreter(paths[0], dirs)
     apps[name] = paths[0]

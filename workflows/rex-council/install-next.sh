@@ -3,15 +3,24 @@ set -eu
 umask 077
 caller=$PWD
 cd "$(dirname "$0")"
-root="$HOME/.local/share/rex-council-next"
+root="$HOME/.local/share/multiag"
 bin="$HOME/.local/bin"
-entry="$bin/council-next"
+entry="$bin/multiag"
+alias_path="$bin/council-next"
 mkdir -p "$root/releases" "$bin"
-if [ -e "$entry" ] && [ ! -L "$entry" ]; then
-  echo "保留已有文件 $entry，请先检查" >&2
+for file in "$entry" "$alias_path"; do
+  if [ -L "$file" ]; then
+    case "$(readlink "$file")" in
+      "$root"/releases/*/multiag|"$HOME"/.local/share/rex-council-next/releases/*/council-next) continue ;;
+      "$entry") if [ "$file" = "$alias_path" ]; then continue; fi ;;
+    esac
+  elif [ ! -e "$file" ]; then
+    continue
+  fi
+  echo "保留已有文件 $file，请先检查" >&2
   exit 1
-fi
-previous=$(readlink "$entry" || true)
+done
+previous=$(readlink "$entry" || readlink "$alias_path" || true)
 case "${1:-}" in
  --rollback)
   next=$(readlink "$root/previous") || { echo '没有旧候选可回滚，原 council 仍可使用' >&2; exit 1; }
@@ -20,7 +29,7 @@ case "${1:-}" in
   if [ "$#" -eq 0 ]; then
     bun install --frozen-lockfile
     bun run compile
-    artifact=dist/council-next
+    artifact=dist/multiag
   else
     case "$2" in
       /*) artifact=$2 ;;
@@ -30,7 +39,7 @@ case "${1:-}" in
   "$artifact" --help >/dev/null
   hash=$(shasum -a 256 "$artifact" | cut -d' ' -f1)
   release="$root/releases/$hash"
-  next="$release/council-next"
+  next="$release/multiag"
   mkdir -p "$release"
   if [ ! -e "$next" ]; then
     install -m 700 "$artifact" "$next.$$"
@@ -45,8 +54,9 @@ replace_link() {
   ln -s "$1" "$2.$$"
   mv -fh "$2.$$" "$2"
 }
-if [ -n "$previous" ] && [ "$previous" != "$next" ]; then
+if [ -x "$previous" ] && [ "$previous" != "$next" ]; then
   replace_link "$previous" "$root/previous"
 fi
 replace_link "$next" "$entry"
-echo "已安装 $entry · council 保持不变"
+replace_link "$entry" "$alias_path"
+echo "已安装 $entry · 兼容 council-next · council 保持不变"

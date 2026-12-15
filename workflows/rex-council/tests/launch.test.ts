@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { save, read, type Layout } from '../src/storage'
@@ -35,9 +35,10 @@ test('CLI to mock Rex: legacy config, current reuse and scoped cleanup on failur
       })
     expect(run('--path', 'pi=' + app, '--save').exitCode).toBe(0)
     expect(run().exitCode).toBe(0)
-    const current = join(tmp, '.local/share/rex-council-next/current.json'),
+    const current = join(tmp, '.local/share/multiag/current.json'),
       layout = read<Layout>(current)
     expect(layout.config.models.pi).toBe('provider/model')
+    expect(layout.cwd).toBe(realpathSync(join(tmp, '.local/share/multiag/workspace')))
     expect(layout.panes.pi).toBe('panel')
     expect(run().exitCode).toBe(0)
     expect(readFileSync(join(tmp, 'calls'), 'utf8').match(/^\["new"/gm)).toHaveLength(1)
@@ -54,3 +55,26 @@ test('CLI to mock Rex: legacy config, current reuse and scoped cleanup on failur
     rmSync(tmp, { recursive: true, force: true })
   }
 }, 20000)
+
+test('MultiAG prioritizes saved choices and leaves both older configs untouched', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'multiag-import-'))
+  try {
+    const legacy = join(tmp, '.config/rex-council/config.json')
+    const candidate = join(tmp, '.config/rex-council-next/config.json')
+    const current = join(tmp, '.config/multiag/config.json')
+    save(legacy, { agents: ['pi'] })
+    save(candidate, { agents: ['codex'], mode: 'draft' })
+    const persist = () =>
+      Bun.spawnSync([process.execPath, 'src/cli.ts', '--save'], { env: { ...process.env, HOME: tmp } })
+        .exitCode
+    expect(persist()).toBe(0)
+    expect(read(current)).toMatchObject({ agents: ['codex'], mode: 'draft' })
+    save(current, { agents: ['claude'] })
+    expect(persist()).toBe(0)
+    expect(read(current)).toMatchObject({ agents: ['claude'] })
+    expect(read(candidate)).toEqual({ agents: ['codex'], mode: 'draft' })
+    expect(read(legacy)).toEqual({ agents: ['pi'] })
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})

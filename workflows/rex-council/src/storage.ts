@@ -3,8 +3,8 @@ import { dirname, join } from 'node:path'
 import { mkdirSync, writeFileSync, renameSync, readFileSync, rmSync } from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
 export const home = homedir(),
-  root = join(home, '.local/share/rex-council-next'),
-  configPath = join(home, '.config/rex-council-next/config.json')
+  root = join(home, '.local/share/multiag'),
+  configPath = join(home, '.config/multiag/config.json')
 export const current = join(root, 'current.json')
 
 export function read<T>(path: string): T {

@@ -37,9 +37,12 @@ export function validateConfig(config: Config) {
 }
 
 export function loadConfig() {
-  const old = join(home, '.config/rex-council/config.json')
-  const file = existsSync(configPath) ? configPath : old
-  const config = existsSync(file) ? read<Partial<Config>>(file) : {}
+  const file = [
+    configPath,
+    join(home, '.config/rex-council-next/config.json'),
+    join(home, '.config/rex-council/config.json'),
+  ].find((path) => existsSync(path))
+  const config = file ? read<Partial<Config>>(file) : {}
   const available = Object.keys(agents).filter(
     (name) => findExecutables(name, config.paths?.[name]).length,
   )

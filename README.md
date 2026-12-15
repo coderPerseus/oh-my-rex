@@ -11,7 +11,7 @@
 
 ## Bun 版验收
 
-[Council Next 使用与安装](workflows/rex-council/NEXT.md) 使用 TypeScript、Bun 和 pi-tui。运行同目录的 `install-next.sh`，在可信项目中执行 `council-next draft .`。独立安装，不覆盖原 `council`。
+[MultiAG 使用与安装](workflows/rex-council/NEXT.md) 使用 TypeScript、Bun 和 pi-tui。运行同目录的 `install-next.sh`，在可信项目中执行 `multiag draft .`。独立安装，不覆盖原 `council`。
 
 ## Rex Council 快速开始（Python 版）
 
