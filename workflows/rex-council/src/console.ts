@@ -1,3 +1,4 @@
+import { menu, resolveCommand, type Context } from './commands/registry'
 import {
   Editor,
   ProcessTerminal,
@@ -11,6 +12,15 @@ import {
 } from '@earendil-works/pi-tui'
 import { readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
+
+export function controlMessage(
+  result: { held: number; failed: string[]; waiting: boolean } | { remaining: string[] },
+) {
+  if ('remaining' in result) return result.remaining.length ? '无法恢复 ' + result.remaining : '已继续'
+  if (result.waiting) return '已暂停 · 等待继续后启动'
+  return '已暂停 ' + result.held + (result.failed.length ? ' · 未暂停 ' + result.failed : '')
+}
+
 export function completePath(text: string) {
   const part = text.match(/(?:^|\s)@?((?:~\/|\.{1,2}\/|\/)(?:\\.|[^\s])*)$/)?.[1]
   if (!part) return
@@ -63,50 +73,13 @@ const theme: MarkdownTheme = {
   strikethrough: tint('9'),
   underline: tint('4'),
 }
+
 export function markdown(text: string, width: number) {
   return new Markdown(text, 0, 0, theme).render(Math.max(10, width)).join('\n')
 }
-export type Context = 'native' | 'direct' | 'busy'
-const shared = {
-  pause: '暂停本页全部 Agent  F6',
-  resume: '恢复已暂停的进程  F7',
-  help: '查看操作说明和当前目录',
-}
-const commands = {
-  native: {
-    ...shared,
-    draft: '仅填入，手动回车',
-    send: '填入并提交',
-    to: '选择接收者',
-    all: '全部接收',
-    go: '提交待发送草稿',
-    done: '清除手动处理的标记',
-    raw: '透传给原生 CLI',
-  },
-  direct: {
-    sum: '汇总上一轮回答',
-    retry: '重试失败项',
-    new: '清空对话上下文',
-    open: '打开问答记录',
-    tui: '打开原生发送页',
-    draft: '打开原生草稿页',
-    text: '跳过附件解析',
-    help: shared.help,
-  },
-  busy: { ...shared, cancel: '取消本轮，不可恢复  Ctrl+C' },
-}
-export function menu(context: Context, text: string, names: string[]) {
-  if (/^@[a-z]*$/.test(text))
-    return names.filter((n) => ('@' + n).startsWith(text)).map((n) => ['@' + n, '单次指定接收者'])
-  if (!/^\/[a-z]*$/.test(text)) return []
-  const items: Record<string, string> = { ...commands[context] }
-  if (text.length > 1 && context !== 'direct')
-    Object.assign(items, { stop: shared.pause, continue: shared.resume })
-  return Object.entries(items)
-    .filter(([n]) => ('/' + n).startsWith(text))
-    .map(([n, h]) => ['/' + n, h])
-}
+
 export type Action = 'pause' | 'resume' | 'toggle' | 'interrupt'
+
 export interface Handler {
   context: () => Context
   title: () => string
@@ -114,7 +87,9 @@ export interface Handler {
   key: (key: Action) => void
   submit: (text: string) => void
 }
+
 type Choice = { id: string; label: string; disabled?: boolean }
+
 type Picker = {
   title: string
   choices: Choice[]
@@ -133,6 +108,7 @@ const keyTheme = {
     noMatch: gold,
   },
 }
+
 export class ConsoleUI {
   terminal = new ProcessTerminal()
   tui = new TuiMainScreen(this.terminal, true)
@@ -162,26 +138,31 @@ export class ConsoleUI {
       }
     })
   }
+
   start() {
     this.started = true
     this.tui.start()
   }
+
   stop() {
     if (this.started) {
       this.started = false
       this.tui.stop()
     }
   }
+
   refresh(note?: string) {
     if (note !== undefined) this.note = note
     if (this.started) this.tui.requestRender()
   }
+
   set(text: string) {
     this.editor.setText(text)
     this.index = -1
     this.hidden = false
     this.refresh()
   }
+
   choose(title: string, choices: Choice[], initial: string[], multi: boolean) {
     return new Promise<string[] | null>((finish) => {
       this.picker = {
@@ -200,36 +181,39 @@ export class ConsoleUI {
       this.refresh()
     })
   }
+
   suggestions() {
     return this.hidden ? [] : menu(this.handler.context(), this.editor.getText(), this.handler.names)
   }
-  input(d: string) {
-    const p = this.picker
-    const up = matchesKey(d, 'up'),
-      down = matchesKey(d, 'down'),
-      esc = matchesKey(d, 'escape'),
-      enter = matchesKey(d, 'enter'),
-      cancel = matchesKey(d, 'ctrl+c')
-    if (p) {
-      const n = p.choices.length
-      if (up || down) p.at = (p.at + (up ? -1 : 1) + n) % n
-      const c = p.choices[p.at]
-      if (d === ' ' && p.multi && !c.disabled) {
-        if (!p.selected.delete(c.id)) p.selected.add(c.id)
+
+  input(data: string) {
+    const picker = this.picker
+    const up = matchesKey(data, 'up'),
+      down = matchesKey(data, 'down'),
+      esc = matchesKey(data, 'escape'),
+      enter = matchesKey(data, 'enter'),
+      cancel = matchesKey(data, 'ctrl+c')
+    if (picker) {
+      const length = picker.choices.length
+      if (up || down) picker.at = (picker.at + (up ? -1 : 1) + length) % length
+      const choice = picker.choices[picker.at]
+      if (data === ' ' && picker.multi && !choice.disabled) {
+        if (!picker.selected.delete(choice.id)) picker.selected.add(choice.id)
       }
       if (esc || cancel) {
         this.picker = undefined
-        p.finish(null)
+        picker.finish(null)
       }
       if (enter) {
-        const ids = p.multi
-          ? p.choices.filter((x) => !x.disabled && p.selected.has(x.id)).map((x) => x.id)
-          : c.disabled
-            ? []
-            : [c.id]
+        let ids: string[] = []
+        if (picker.multi)
+          ids = picker.choices
+            .filter((item) => !item.disabled && picker.selected.has(item.id))
+            .map((item) => item.id)
+        else if (!choice.disabled) ids = [choice.id]
         if (ids.length) {
           this.picker = undefined
-          p.finish(ids)
+          picker.finish(ids)
         }
       }
       return true
@@ -240,19 +224,19 @@ export class ConsoleUI {
       ['ctrl+g', 'toggle'],
       ['ctrl+c', 'interrupt'],
     ] as const) {
-      if (matchesKey(d, key)) {
+      if (matchesKey(data, key)) {
         if (cancel) this.set('')
         this.handler.key(action)
         return true
       }
     }
-    if (matchesKey(d, 'shift+enter') || matchesKey(d, 'alt+enter')) {
+    if (matchesKey(data, 'shift+enter') || matchesKey(data, 'alt+enter')) {
       this.editor.insertTextAtCursor('\n')
       return true
     }
     const items = this.suggestions()
     if (!items.length) {
-      if (matchesKey(d, 'tab')) {
+      if (matchesKey(data, 'tab')) {
         const { line, col } = this.editor.getCursor()
         const match = completePath(this.editor.getLines()[line].slice(0, col))
         if (match) {
@@ -268,17 +252,15 @@ export class ConsoleUI {
       return true
     }
     if (up || down) {
-      this.index =
-        this.index < 0
-          ? up
-            ? items.length - 1
-            : 0
-          : (this.index + (up ? -1 : 1) + items.length) % items.length
+      if (this.index < 0) this.index = up ? items.length - 1 : 0
+      else this.index = (this.index + (up ? -1 : 1) + items.length) % items.length
       return true
     }
-    if (matchesKey(d, 'tab') || (enter && this.index >= 0)) {
+    if (matchesKey(data, 'tab') || (enter && this.index >= 0)) {
       const value = items[Math.max(0, this.index)][0]
-      const needsArg = value.startsWith('@') || ['/raw', '/text'].includes(value)
+      const needsArg =
+        value.startsWith('@') ||
+        resolveCommand(this.handler.context(), value)?.spec.argument === 'required'
       if (!enter || needsArg) this.set(value + (needsArg ? ' ' : ''))
       else {
         this.set('')
@@ -288,32 +270,34 @@ export class ConsoleUI {
       return true
     }
     const text = this.editor.getText()
-    if (enter && text.startsWith('@') && items.some(([n]) => n === text)) {
+    if (enter && text.startsWith('@') && items.some(([command]) => command === text)) {
       this.set(text + ' ')
       return true
     }
-    if (enter && !items.some(([n]) => n === text)) {
+    if (enter && !items.some(([command]) => command === text)) {
       this.index = 0
       return true
     }
     return false
   }
+
   render(width: number) {
     const h = Math.max(3, this.terminal.rows - 1)
     const line = (s: string) => truncateToWidth(s, Math.max(width - 1, 1))
-    const p = this.picker
-    if (p) {
+    const picker = this.picker
+    if (picker) {
       const count = Math.max(1, h - 2),
-        first = Math.max(0, p.at - count + 1)
+        first = Math.max(0, picker.at - count + 1)
       return [
-        mint(' ' + p.title),
-        ...p.choices.slice(first, first + count).map((c, j) => {
-          const on = first + j === p.at
-          return (c.disabled ? quiet : on ? mint : (v: string) => v)(
-            (on ? ' › ' : '   ') + (p.multi ? (p.selected.has(c.id) ? '[✓] ' : '[ ] ') : '') + c.label,
-          )
+        mint(' ' + picker.title),
+        ...picker.choices.slice(first, first + count).map((choice, j) => {
+          const on = first + j === picker.at
+          const marker = picker.selected.has(choice.id) ? '[✓] ' : '[ ] '
+          const label = (on ? ' › ' : '   ') + (picker.multi ? marker : '') + choice.label
+          if (choice.disabled) return quiet(label)
+          return on ? mint(label) : label
         }),
-        quiet(' ↑↓ 移动  ' + (p.multi ? '空格多选  ' : '') + 'Enter 确定  Esc 返回'),
+        quiet(' ↑↓ 移动  ' + (picker.multi ? '空格多选  ' : '') + 'Enter 确定  Esc 返回'),
       ].map(line)
     }
     const items = this.suggestions()

@@ -12,7 +12,7 @@ appendFileSync(root+'/calls',JSON.stringify([action,...args])+'\n')
 if(action==='new'){
  writeFileSync(folder+'/verified.json','{}')
  writeFileSync(folder+'/ready.json','[1]')
- console.log(JSON.stringify({session_id:'next',initial_windows:[{window_id:'window',block_ids:['bar1']}]}))
+ console.log(JSON.stringify({session_id:existsSync(root+'/fail')?'failed-session':'next',initial_windows:[{window_id:'window',block_ids:['bar1']}]}))
 }
 if(action==='split'){
  if(existsSync(root+'/fail'))process.exit(3)
@@ -20,6 +20,7 @@ if(action==='split'){
 }
 if(action==='block'&&args[0]==='call')console.log(JSON.stringify({child:{pid:1}}))
 `
+
 test('CLI to mock Rex: legacy config, current reuse and scoped cleanup on failure', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'council-e2e-'))
   try {
@@ -44,7 +45,8 @@ test('CLI to mock Rex: legacy config, current reuse and scoped cleanup on failur
     expect(run('--new').exitCode).toBe(1)
     const calls = readFileSync(join(tmp, 'calls'), 'utf8')
     expect(calls).toContain('["block","rename","-s","next","bar1","提问"]')
-    expect(calls).toContain('["session","kill","next"]')
+    expect(calls).toContain('["session","kill","failed-session"]')
+    expect(calls).not.toContain('["session","kill","next"]')
     expect(read(current)).toEqual(layout)
     expect(existsSync(join(tmp, '.local/share/rex-council/current.json'))).toBeFalse()
     expect(readFileSync(old, 'utf8')).not.toContain('paths')

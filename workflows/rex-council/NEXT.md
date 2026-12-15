@@ -50,6 +50,10 @@ Rex 内启动原生模式会在当前会话新建标签。外部启动后在 Rex
 
 ## 源码与自测
 
-`src/cli.ts` 和 `agents.ts` 处理配置、检测与启动参数。`rex.ts` 管理 Rex 会话和布局，先让底栏复核实际环境，再按 session 和 block ID 创建分屏。`console.ts` 使用 pi-tui 的主屏、编辑器和 Markdown。`native.ts` 校验目标、粘贴并管理待提交集合。`direct.ts` 通过 Bun.spawn 并行执行，按轮写入结果。`controls.ts` 检查进程身份并控制进程组。`files.ts` 和 `documents.ts` 处理附件。`storage.ts` 负责私有目录和原子写入。
+入口在 `src/cli.ts`。配置、命令探测与 Agent 调用分别由 `config.ts`、`agents/discovery.ts` 和 `agents/registry.ts` 管理。新增工具时在注册表中指定原生参数、单轮请求构造和结果读取方式。
+
+`commands/registry.ts` 定义菜单、别名、参数和各模式支持的操作。底栏在 `console.ts`，原生和汇总模式分别在 `native.ts`、`direct.ts` 绑定处理函数。`rex/client.ts` 异步调用 Rex，`rex/layout.ts` 管理分屏。暂停与继续由 `controls.ts` 核验进程身份后执行。
+
+`files.ts` 和 `documents.ts` 处理附件，`storage.ts` 管理私有记录。附件、历史、探测与面板等待限制见 [limits.ts](src/limits.ts)。超出历史预算时按整轮移除最旧记录，单轮仍超长时在字段内截断，保证 JSON 完整。
 
 在本目录执行 `bun install --frozen-lockfile`、`bun run check`、`bun run build` 和 `bun run compile`。自动测试用模拟 CLI 和 Rex，不消耗模型额度。macOS 需要 Git 和 zip。运行真实 CLI 前，请确认当前工作目录可信。

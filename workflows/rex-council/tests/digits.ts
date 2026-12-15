@@ -1,14 +1,17 @@
 import { crc32, deflateSync } from 'node:zlib'
+
 function u32(n: number) {
   const b = Buffer.alloc(4)
   b.writeUInt32BE(n)
   return b
 }
+
 function chunk(name: string, data: Buffer) {
   const b = Buffer.concat([Buffer.from(name), data])
   return Buffer.concat([u32(data.length), b, u32(crc32(b))])
 }
 // Synthetic monochrome fixtures for the two-image ordering regression.
+
 export function digit(n: 2 | 7) {
   const rows =
     n === 2

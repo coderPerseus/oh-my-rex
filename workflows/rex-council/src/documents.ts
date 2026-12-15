@@ -1,22 +1,22 @@
 import { openPromise } from 'yauzl'
 import { SaxesParser } from 'saxes'
 import { posix } from 'node:path'
-import { find } from './agents'
+import { findExecutables } from './agents/discovery'
+import { attachmentLimits as limits } from './limits'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
 async function parts(path: string, ext: string) {
   const sheet = ext === '.xlsx'
-  let budget = sheet ? 32000000 : 16000000
-  const wanted = sheet
-    ? /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/
-    : ext === '.docx'
-      ? /^word\/document.xml$/
-      : /^ppt\/slides\/slide\d+\.xml$/
+  let budget = sheet ? limits.spreadsheetBytes : limits.officeBytes
+  let wanted = /^ppt\/slides\/slide\d+\.xml$/
+  if (sheet)
+    wanted = /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/
+  if (ext === '.docx') wanted = /^word\/document\.xml$/
   const result = new Map<string, string>()
   const zip = await openPromise(path, { lazyEntries: true, autoClose: false })
   try {
-    if (zip.entryCount > 10000) throw Error('文档条目过多')
+    if (zip.entryCount > limits.entries) throw Error('文档条目过多')
     for await (const entry of zip.eachEntry()) {
       const key = entry.fileName
       if (((entry.externalFileAttributes >>> 16) & 0xf000) === 0xa000 || entry.isEncrypted())
@@ -42,6 +42,7 @@ async function parts(path: string, ext: string) {
   }
   return result
 }
+
 function xml(
   data: string | undefined,
   open: (tag: string, attr: Record<string, string>) => void,
@@ -62,6 +63,7 @@ function xml(
   }
   p.write(data).close()
 }
+
 function workbook(files: Map<string, string>) {
   const links = new Map<string, string>(),
     sheets = new Map<string, string>(),
@@ -116,7 +118,7 @@ function workbook(files: Map<string, string>) {
       },
       (t) => {
         if (t === 'v' || t === 't') reading = false
-        if (t === 'c' && r > 0 && r <= 200 && col >= 1 && col <= 50 && val)
+        if (t === 'c' && r > 0 && r <= limits.rows && col >= 1 && col <= limits.columns && val)
           row[col - 1] = type === 's' ? shared[Number(val)] || '' : val
         if (t === 'row' && row.length) {
           if (!hasData) lines.push('工作表 ' + label)
@@ -131,14 +133,15 @@ function workbook(files: Map<string, string>) {
   }
   return lines.join('\n')
 }
-export async function documentText(path: string, ext: string, pdf = find('pdftotext')[0]) {
+
+export async function documentText(path: string, ext: string, pdf = findExecutables('pdftotext')[0]) {
   if (ext === '.pdf') {
     if (!pdf) throw Error('PDF 需要 poppler 的 pdftotext')
     try {
       return (
-        await promisify(execFile)(pdf, ['-f', '1', '-l', '30', '-layout', path, '-'], {
-          timeout: 10000,
-          maxBuffer: 4000000,
+        await promisify(execFile)(pdf, ['-f', '1', '-l', String(limits.pages), '-layout', path, '-'], {
+          timeout: limits.pdfTimeoutMs,
+          maxBuffer: limits.pdfBytes,
         })
       ).stdout
     } catch {

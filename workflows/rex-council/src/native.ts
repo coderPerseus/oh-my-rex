@@ -1,29 +1,35 @@
-import type { Layout } from './storage'
-import { message } from './storage'
-import { Controls, identity, nativePid, onExit } from './controls'
-import { call, info, target } from './rex'
-import { ConsoleUI } from './console'
-export function select(spec: string, names: string[]) {
-  const items = [
-    ...new Set(
-      spec
-        .split(/[,，\s]+/)
-        .filter(Boolean)
-        .map((x) => x.replace(/^@/, '')),
-    ),
-  ]
-  if (items.length === 1 && items[0] === 'all') return [...names]
-  if (!items.length || items.some((x) => !names.includes(x))) throw Error('可选 ' + names)
-  return items
+import { message, type Layout, type Config } from './storage'
+import { NativeControls, identity, nativePid, onExit } from './controls'
+import { getPaneInfo, runRexCommand, paneTarget } from './rex/client'
+import { ConsoleUI, controlMessage } from './console'
+import { parseRecipients } from './commands/recipients'
+import { dispatch, commandHelp, resolveCommand } from './commands/registry'
+import { rexLimits } from './limits'
+
+type Receipt = { state: 'draft' | 'submitted' | 'unknown' } | { state: 'skipped'; reason: string }
+
+function receiptMessage(receipt: Receipt) {
+  switch (receipt.state) {
+    case 'submitted':
+      return '已按回车'
+    case 'draft':
+      return '已填入'
+    case 'unknown':
+      return '回车状态未知，请检查，勿重复发送'
+    case 'skipped':
+      return '未回车 · ' + receipt.reason
+  }
 }
+
 export function blocked(screen: string) {
   return /yes, i (?:accept|trust)|do you trust|folder access|enter to (?:confirm|select|approve)|select login method|sign in with|choose login|bypass permissions mode:|confirm you trust|trust this (?:folder|directory)|allow access to|accept (?:the )?terms|登录方式|确认信任|信任此目录/i.test(
-    screen.slice(-1600),
+    screen.slice(-rexLimits.screenTail),
   )
 }
+
 export function echoed(before: string, after: string, text: string) {
   const norm = (s: string) => s.replace(/\s/g, '')
-  const key = norm(text).slice(-16)
+  const key = norm(text).slice(-rexLimits.echoTail)
   return (
     !!key &&
     after !== before &&
@@ -32,170 +38,177 @@ export function echoed(before: string, after: string, text: string) {
         before.split(/\[pasted (?:text|content|image)|\[paste #/i).length)
   )
 }
+
 export class Native {
   active: string[]
   pending = new Map<string, string>()
-  controls: Controls
-  mode: string
+  controls: NativeControls
+  mode: Exclude<Config['mode'], 'direct'>
   busy = false
-  constructor(public l: Layout) {
-    this.active = l.config.agents
-    this.mode = l.config.mode
-    this.controls = new Controls(l)
+  constructor(public layout: Layout) {
+    this.active = layout.config.agents
+    this.mode = layout.config.mode === 'send' ? 'send' : 'draft'
+    this.controls = new NativeControls(layout)
   }
-  check(n: string) {
-    const block = this.l.panes[n]
-    const pid = nativePid(this.l, n)
+
+  async verifyPaneReady(agentName: string) {
+    const block = this.layout.panes[agentName]
+    const pid = await nativePid(this.layout, agentName)
     const id = pid + ' ' + identity(pid, true)
-    if (
-      !info(this.l, block, 'modes').modes.some(
-        (x: { number: number; set: boolean }) => x.number === 2004 && x.set,
-      )
-    )
-      throw Error('输入框未就绪')
-    const screen = call(this.l.rex, ['capture', ...target(this.l, block), '--trim'])
+    const { modes } = await getPaneInfo(this.layout, block, 'modes')
+    if (!modes.some((mode) => mode.number === 2004 && mode.set)) throw Error('输入框未就绪')
+    const screen = await runRexCommand(this.layout.rex, [
+      'capture',
+      ...paneTarget(this.layout, block),
+      '--trim',
+    ])
     if (blocked(screen)) throw Error('请先完成启动选择')
     return { id, screen }
   }
-  async deliver(n: string, text: string, submit: boolean, epoch = this.controls.epoch) {
-    const args = target(this.l, this.l.panes[n])
+
+  async deliver(
+    agentName: string,
+    text: string,
+    submit: boolean,
+    epoch = this.controls.epoch,
+  ): Promise<Receipt> {
+    const args = paneTarget(this.layout, this.layout.panes[agentName])
     const guard = () => {
       if (this.controls.paused || epoch !== this.controls.epoch) throw Error('已中断')
     }
     try {
       guard()
-      const before = this.check(n)
+      const before = await this.verifyPaneReady(agentName)
       if (text) {
-        if (this.pending.has(n)) throw Error('已有草稿，请先 /go 或 /done')
+        if (this.pending.has(agentName)) throw Error('已有草稿，请先 /go 或 /done')
         if (/[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(text)) throw Error('含控制字符')
-        call(this.l.rex, ['send', ...args], '\x1b[200~' + text + '\x1b[201~')
-        for (let i = 0; i < 12; i++) {
-          await Bun.sleep(i ? 100 : 280)
-          const screen = call(this.l.rex, ['capture', ...args, '--trim'])
+        guard()
+        await runRexCommand(this.layout.rex, ['send', ...args], '\x1b[200~' + text + '\x1b[201~')
+        for (let i = 0; i < rexLimits.echoAttempts; i++) {
+          await Bun.sleep(i ? rexLimits.echoIntervalMs : rexLimits.firstEchoMs)
+          const screen = await runRexCommand(this.layout.rex, ['capture', ...args, '--trim'])
           if (echoed(before.screen, screen, text)) {
             if (blocked(screen)) throw Error('请先完成启动选择')
-            this.pending.set(n, before.id)
+            this.pending.set(agentName, before.id)
             break
           }
         }
-        if (!this.pending.has(n)) throw Error('未确认填入，请检查')
+        if (!this.pending.has(agentName)) throw Error('未确认填入，请检查')
       }
-      if (!submit) return '已填入'
-      // Let a queued pause interrupt the operation before sending the return key.
+      if (!submit) return { state: 'draft' }
       await Bun.sleep(10)
       guard()
-      const after = this.check(n)
-      if (this.pending.get(n) !== after.id || after.id !== before.id) throw Error('进程变化')
+      const after = await this.verifyPaneReady(agentName)
+      if (this.pending.get(agentName) !== after.id || after.id !== before.id) throw Error('进程变化')
       if (text && !echoed(before.screen, after.screen, text)) throw Error('内容变化')
-      this.pending.delete(n)
+      guard()
+      this.pending.delete(agentName)
       try {
-        call(this.l.rex, ['send-key', ...args, 'enter'])
+        await runRexCommand(this.layout.rex, ['send-key', ...args, 'enter'])
       } catch {
-        return '回车状态未知，请检查，勿重复发送'
+        return { state: 'unknown' }
       }
-      return '已按回车'
+      return { state: 'submitted' }
     } catch (e) {
-      return '未回车 · ' + message(e)
+      return { state: 'skipped', reason: message(e) }
     }
   }
-  async handle(raw: string, ui: ConsoleUI) {
-    const names = this.l.config.agents
-    let text = raw.trim(),
-      dest = this.active,
-      submit = this.mode === 'send'
-    if (!text) return
-    if (/^\/(pause|stop|resume|continue)$/.test(text)) {
-      ui.handler.key(/^\/(pause|stop)$/.test(text) ? 'pause' : 'resume')
-      return
-    }
-    if (this.busy) throw Error('投递中，请稍候')
-    if (text === '/help') {
-      ui.refresh(this.l.cwd + ' · /to 选人 · @名称 单发 · /go 提交 · /done 清标记 · /raw 透传')
-      return
-    }
-    if (text === '/all') {
-      this.active = names
-      ui.refresh('已全选')
-      return
-    }
-    if (text === '/to' || text.startsWith('/to ')) {
-      this.active =
-        text === '/to'
-          ? ((await ui.choose(
-              '本页接收者',
-              names.map((id) => ({ id, label: id })),
-              this.active,
-              true,
-            )) ?? this.active)
-          : select(text.slice(4), names)
-      ui.refresh('接收者 ' + this.active)
-      return
-    }
-    if (text === '/done') {
-      this.pending.clear()
-      ui.refresh('已清除待提交标记，输入框内容保留')
-      return
-    }
-    if (text === '/draft' || text === '/send') {
-      this.mode = text.slice(1)
-      ui.refresh('已切换')
-      return
-    }
+
+  private async broadcast(ui: ConsoleUI, text: string, submit: boolean, raw = false) {
     if (this.controls.paused) throw Error('暂停中，请先 F7')
-    if (text === '/go') {
-      dest = [...this.pending.keys()]
-      text = ''
-      submit = true
-      if (!dest.length) throw Error('没有待提交草稿')
-    } else {
-      const prefix = text.match(/^\/(draft|send|raw)\s+([\s\S]+)$/)
-      if (prefix) {
-        if (prefix[1] !== 'raw') submit = prefix[1] === 'send'
-        text = prefix[2]
-      } else if (/^\/(?:[a-zA-Z-]*)(?:\s|$)/.test(text)) throw Error('未知或不完整指令，透传请用 /raw')
-      if (text.startsWith('@') && prefix?.[1] !== 'raw') {
-        const match = text.match(/^@([^\s]+)\s+([\s\S]+)$/)
-        if (!match) throw Error('请输入 @名称 问题')
-        dest = select(match[1], names)
-        text = match[2]
-      }
+    let targets = this.active
+    if (!text) {
+      targets = [...this.pending.keys()]
+      if (!targets.length) throw Error('没有待提交草稿')
+    } else if (!raw && text.startsWith('@')) {
+      const match = text.match(/^@([^\s]+)\s+([\s\S]+)$/)
+      if (!match) throw Error('请输入 @名称 问题')
+      targets = parseRecipients(match[1], this.layout.config.agents)
+      text = match[2]
     }
     this.busy = true
     ui.refresh('投递中…')
     try {
       const results = await Promise.all(
-        dest.map(async (n) => n + ' ' + (await this.deliver(n, text, submit))),
+        targets.map(async (name) => name + ' ' + receiptMessage(await this.deliver(name, text, submit))),
       )
       ui.refresh(results.join(' · '))
     } finally {
       this.busy = false
     }
   }
+
+  async handle(raw: string, ui: ConsoleUI) {
+    const text = raw.trim()
+    if (!text) return
+    const names = this.layout.config.agents
+    const command = resolveCommand('native', text)
+    if (this.busy && command?.name !== 'pause' && command?.name !== 'resume' && command?.name !== 'help')
+      throw Error('投递中，请稍候')
+    const modeOrSend = (mode: 'send' | 'draft', body: string) => {
+      if (body) return this.broadcast(ui, body, mode === 'send')
+      this.mode = mode
+      ui.refresh('已切换')
+    }
+    const handled = await dispatch('native', text, {
+      pause: () => ui.handler.key('pause'),
+      resume: () => ui.handler.key('resume'),
+      help: () => ui.refresh(commandHelp('native', this.layout.cwd)),
+      draft: (body) => modeOrSend('draft', body),
+      send: (body) => modeOrSend('send', body),
+      all: () => {
+        this.active = names
+        ui.refresh('已全选')
+      },
+      to: async (spec) => {
+        if (spec) this.active = parseRecipients(spec, names)
+        else
+          this.active =
+            (await ui.choose(
+              '本页接收者',
+              names.map((id) => ({ id, label: id })),
+              this.active,
+              true,
+            )) ?? this.active
+        ui.refresh('接收者 ' + this.active)
+      },
+      done: () => {
+        this.pending.clear()
+        ui.refresh('已清除待提交标记，输入框内容保留')
+      },
+      go: () => this.broadcast(ui, '', true),
+      raw: (body) => this.broadcast(ui, body, this.mode === 'send', true),
+    })
+    if (handled) return
+    if (/^\/[a-zA-Z-]*(?:\s|$)/.test(text)) throw Error('未知或不完整指令，透传请用 /raw')
+    return this.broadcast(ui, text, this.mode === 'send')
+  }
 }
-export function native(l: Layout) {
-  const app = new Native(l),
-    c = app.controls
+
+export function native(layout: Layout) {
+  const app = new Native(layout),
+    controls = app.controls
   const ui: ConsoleUI = new ConsoleUI({
     context: () => 'native',
-    names: l.config.agents,
+    names: layout.config.agents,
     title: () =>
       [
-        c.paused ? '已暂停' : '',
+        controls.paused ? '已暂停' : '',
         app.mode === 'send' ? '直接发送' : '仅填入',
         app.active.join(','),
         app.pending.size ? '待提交 ' + [...app.pending.keys()] : '',
         '完整权限',
-        l.cwd,
+        layout.cwd,
       ]
         .filter(Boolean)
         .join('  ·  '),
-    key: (a) => {
-      if (a === 'interrupt') {
-        c.epoch++
+    key: (action) => {
+      if (action === 'interrupt') {
+        controls.epoch++
         ui.refresh('已清空底栏，未提交的原生草稿保留')
         return
       }
-      ui.refresh(a === 'pause' || (a === 'toggle' && !c.paused) ? c.pause() : c.resume())
+      void controls.change(action).then((result) => ui.refresh(controlMessage(result)))
     },
     submit: (text) => {
       app.handle(text, ui).catch((e) => {
@@ -205,7 +218,7 @@ export function native(l: Layout) {
     },
   })
   onExit(() => {
-    c.releaseOnExit()
+    controls.releaseOnExit()
     ui.stop()
   })
   ui.start()

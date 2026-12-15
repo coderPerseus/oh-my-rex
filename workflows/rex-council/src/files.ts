@@ -1,8 +1,18 @@
+import { currentUid } from './storage'
+import { attachmentLimits as limits } from './limits'
 import { existsSync, lstatSync, statSync, readdirSync, realpathSync, readFileSync } from 'node:fs'
 import { join, dirname, resolve, relative, basename, extname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { home, root as stateRoot } from './storage'
 import { documentText } from './documents'
+
+function imageFormat(signature: string) {
+  if (signature.startsWith('89504e470d0a1a0a')) return 'png'
+  if (signature.startsWith('ffd8ff')) return 'jpeg'
+  if (/^52494646.{8}57454250/.test(signature)) return 'webp'
+  throw Error('图片格式无效')
+}
+
 const skip =
   /^(?:node_modules|vendor|dist|build|coverage|target|__pycache__|venv|out|deriveddata|pods|bower_components|package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock)$/i
 const sensitive =
@@ -13,7 +23,8 @@ const token = /(?<![\w/:])@?(?:"[^"\n]+"|'[^'\n]+'|(?:\\.|[^\s，。；、！？
 const clip =
   /^(?:\/private)?\/var\/folders\/[\w-]+\/[\w-]+\/T\/rex-clipboard-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.png$/i
 const unsafe = (name: string) => sensitive.test(name) || skip.test(name)
-function check(path: string) {
+
+function assertSafePath(path: string) {
   if (
     [
       home,
@@ -37,6 +48,7 @@ function check(path: string) {
       throw Error('不读取符号链接')
   }
 }
+
 function ignored(root: string, paths: string[]) {
   const excluded = new Set<string>()
   if (!paths.length) return excluded
@@ -44,7 +56,7 @@ function ignored(root: string, paths: string[]) {
     if (!existsSync(join(p, '.git'))) continue
     const result = Bun.spawnSync(['/usr/bin/git', '-C', root, 'check-ignore', '-z', '--stdin'], {
       stdin: Buffer.from(paths.map((x) => relative(root, x)).join('\0') + '\0'),
-      timeout: 5000,
+      timeout: limits.gitTimeoutMs,
     })
     if (result.exitCode !== 0 && result.exitCode !== 1) throw Error('无法确认 Git 忽略规则')
     for (const name of result.stdout.toString().split('\0')) if (name) excluded.add(join(root, name))
@@ -52,6 +64,7 @@ function ignored(root: string, paths: string[]) {
   }
   return excluded
 }
+
 export class Bundle {
   files: Record<string, string> = {}
   images: { ext: string; data: Buffer }[] = []
@@ -67,6 +80,7 @@ export class Bundle {
           JSON.stringify(this.files)
       : ''
   }
+
   preview() {
     return [
       Object.keys(this.files).length + ' 文件 ' + this.size + ' 字',
@@ -78,58 +92,53 @@ export class Bundle {
       .filter(Boolean)
       .join(' · ')
   }
+
   async add(path: string, label: string) {
     const info = lstatSync(path),
       ext = extname(path).toLowerCase()
     if (!info.isFile()) throw Error('仅接受普通文件')
     if (/^\.(png|jpe?g|webp)$/.test(ext)) {
-      if (info.size > 5 * 1024 ** 2 || this.images.length >= 8) throw Error('最多 8 张图，每张 ≤ 5 MiB')
+      if (info.size > limits.imageMiB * 1024 ** 2 || this.images.length >= limits.images)
+        throw Error('最多 ' + limits.images + ' 张图，每张 ≤ ' + limits.imageMiB + ' MiB')
       const data = readFileSync(path),
         sig = data.subarray(0, 12).toString('hex')
-      const kind = sig.startsWith('89504e470d0a1a0a')
-        ? 'png'
-        : sig.startsWith('ffd8ff')
-          ? 'jpeg'
-          : /^52494646.{8}57454250/.test(sig)
-            ? 'webp'
-            : ''
-      if (!kind) throw Error('图片格式无效')
+      const kind = imageFormat(sig)
       this.images.push({ data, ext: kind })
       return '【图' + this.images.length + '】'
     }
     let text: string
     if (/^\.(docx|pptx|xlsx|pdf)$/.test(ext)) {
-      if (info.size > 10 * 1024 ** 2) throw Error('文档超过 10 MiB')
+      if (info.size > limits.documentMiB * 1024 ** 2)
+        throw Error('文档超过 ' + limits.documentMiB + ' MiB')
       text = await documentText(path, ext)
-      this.notes.add(
-        ext === '.xlsx'
-          ? '可见表 200×50，含隐藏行列，仅缓存值'
-          : ext === '.pdf'
-            ? 'PDF 前 30 页'
-            : '仅正文',
-      )
+      if (ext === '.xlsx')
+        this.notes.add('可见表 ' + limits.rows + '×' + limits.columns + '，含隐藏行列，仅缓存值')
+      else if (ext === '.pdf') this.notes.add('PDF 前 ' + limits.pages + ' 页')
+      else this.notes.add('仅正文')
     } else {
-      if (info.size > 2 * 1024 ** 2) throw Error('文件超过 2 MiB')
+      if (info.size > limits.textMiB * 1024 ** 2) throw Error('文件超过 ' + limits.textMiB + ' MiB')
       const bytes = readFileSync(path)
       if (bytes.includes(0)) throw Error('二进制文件')
       text = new TextDecoder('utf8', { fatal: true }).decode(bytes)
     }
     if (!text.trim()) throw Error('没有可读取的文字或公式缓存')
     if (leak.test(text)) throw Error('疑似包含凭证，已阻止发送')
-    if (this.size >= 80000 || Object.keys(this.files).length >= 40) throw Error('超出附件总量')
+    if (this.size >= limits.characters || Object.keys(this.files).length >= limits.files)
+      throw Error('超出附件总量')
     const chars = Array.from(text),
-      len = Math.min(chars.length, 24000, 80000 - this.size)
+      len = Math.min(chars.length, limits.perFile, limits.characters - this.size)
     this.size += len
     if (len < chars.length) this.limited = true
     this.files[label] = chars.slice(0, len).join('') + (len < chars.length ? '\n[内容已截断]' : '')
     return '【附件 ' + label + '】'
   }
+
   async directory(root: string, label: string) {
     const candidates: string[] = []
     const walk = (dir: string) => {
       const entries = readdirSync(dir, { withFileTypes: true })
       this.scanned += entries.length
-      if (this.scanned > 4000) {
+      if (this.scanned > limits.scanned) {
         this.limited = true
         return
       }
@@ -148,7 +157,7 @@ export class Bundle {
         else this.skipped++
       }
       for (const d of dirs) {
-        if (this.scanned > 4000) break
+        if (this.scanned > limits.scanned) break
         walk(d)
       }
     }
@@ -156,7 +165,11 @@ export class Bundle {
     const excluded = ignored(root, candidates)
     let count = 0
     for (const [i, p] of candidates.entries()) {
-      if (i >= 300 || this.size >= 80000 || Object.keys(this.files).length >= 40) {
+      if (
+        i >= limits.candidates ||
+        this.size >= limits.characters ||
+        Object.keys(this.files).length >= limits.files
+      ) {
         this.limited = true
         break
       }
@@ -174,13 +187,14 @@ export class Bundle {
     if (!count) throw Error('目录无可用文本或超出限制')
     return '【目录 ' + label + ' · ' + count + ' 文件】'
   }
+
   async replace(value: string) {
     const explicit = value.startsWith('@')
     let raw = value.replace(/^@/, '')
     raw = /^["']/.test(raw) ? raw.slice(1, -1) : raw.replace(/\\(.)/g, '$1')
     if (
       !raw ||
-      raw.length > 2048 ||
+      raw.length > limits.pathLength ||
       raw.includes('://') ||
       (!explicit && ['/', '...', '..', '.'].includes(raw))
     )
@@ -193,18 +207,16 @@ export class Bundle {
     }
     if (!explicit && !/[./]/.test(raw) && !statSync(path).isDirectory()) return value
     if (clip.test(raw)) {
-      if (
-        realpathSync(dirname(path)) !== realpathSync(tmpdir()) ||
-        lstatSync(path).uid !== process.getuid!()
-      )
+      if (realpathSync(dirname(path)) !== realpathSync(tmpdir()) || lstatSync(path).uid !== currentUid())
         throw Error('截图不可用，请重新粘贴')
       return this.add(path, basename(path))
     }
-    check(path)
+    assertSafePath(path)
     if (ignored(dirname(path), [path]).has(path)) throw Error('文件被 Git 忽略')
     const label = ++this.count + ':' + basename(path)
     return statSync(path).isDirectory() ? this.directory(path, label) : this.add(path, label)
   }
+
   async parse(q: string) {
     if (
       /^(?:\/|~\/|\.\/)/.test(q) &&
